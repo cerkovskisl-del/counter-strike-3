@@ -790,7 +790,6 @@
   const $ = id => document.getElementById(id);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&', '<': '<', '>': '>', '"': '"' }[c]));
-  const hex = c => '#' + c.toString(16).padStart(6, '0');
   const mobile = matchMedia('(pointer:coarse)').matches;
 
   /* =========================================================================
@@ -1034,7 +1033,6 @@
     return tex;
   }
 
-  // Ground Desert Sandstone & Worn Paving Texture + Bump
   const sandTex = makeCanvasTex(512, 512, (ctx, w, h) => {
     ctx.fillStyle = '#c9aa76';
     ctx.fillRect(0, 0, w, h);
@@ -1045,7 +1043,6 @@
       ctx.fillStyle = Math.random() > 0.5 ? 'rgba(148,112,64,0.24)' : 'rgba(242,218,176,0.24)';
       ctx.fillRect(x, y, s, s);
     }
-    // Worn stone slabs & tire/boot tracks
     ctx.strokeStyle = 'rgba(110, 82, 48, 0.18)';
     ctx.lineWidth = 2;
     for (let x = 0; x < w; x += 128) {
@@ -1067,7 +1064,6 @@
     }
   }, 26, 26);
 
-  // Sandstone Brick Wall Texture + Bump
   const wallTex = makeCanvasTex(512, 512, (ctx, w, h) => {
     ctx.fillStyle = '#d6ba88';
     ctx.fillRect(0, 0, w, h);
@@ -1081,7 +1077,6 @@
         ctx.fillRect(x + off + 2, r * rh + 2, 124, rh - 4);
       }
     }
-    // Bottom weathering gradient & top trim
     const grad = ctx.createLinearGradient(0, 320, 0, h);
     grad.addColorStop(0, 'rgba(85, 62, 35, 0)');
     grad.addColorStop(1, 'rgba(85, 62, 35, 0.42)');
@@ -1112,7 +1107,6 @@
     }
   });
 
-  // Wooden Military Crate Texture
   const crateTex = makeCanvasTex(256, 256, (ctx, w, h) => {
     ctx.fillStyle = '#8f5d2e';
     ctx.fillRect(0, 0, w, h);
@@ -1134,7 +1128,6 @@
     ctx.fillText('CS3-DUST', 24, 224);
   });
 
-  // Corrugated Shipping Container Texture
   function makeContainerTex(baseColor, label) {
     return makeCanvasTex(256, 256, (ctx, w, h) => {
       ctx.fillStyle = baseColor;
@@ -1156,7 +1149,6 @@
     });
   }
 
-  // Bombsite Sign Texture
   function makeSiteSignTex(letter) {
     return makeCanvasTex(256, 256, (ctx, w, h) => {
       ctx.fillStyle = '#b82525';
@@ -1202,7 +1194,6 @@
   fillLight.position.set(-60, 40, -50);
   scene.add(fillLight);
 
-  // Gradient Sky Dome
   const skyGeo = new THREE.SphereGeometry(340, 28, 14);
   const skyColors = [];
   for (let i = 0; i < skyGeo.attributes.position.count; i++) skyColors.push(1, 1, 1);
@@ -1235,7 +1226,6 @@
   sunDisc.position.set(110, 155, 85);
   scene.add(sunDisc);
 
-  // Distant Desert Dunes & Skyline Silhouettes
   const duneMat = new THREE.MeshLambertMaterial({ color: 0xc8a46e, flatShading: true });
   for (let i = 0; i < 24; i++) {
     const ang = (i / 24) * Math.PI * 2;
@@ -1282,7 +1272,6 @@
   }
   applyWeather('day');
 
-  // Floating Atmospheric Dust Motes
   const MOTE_COUNT = mobile ? 140 : 280;
   const motePos = new Float32Array(MOTE_COUNT * 3);
   for (let i = 0; i < MOTE_COUNT; i++) {
@@ -1366,13 +1355,11 @@
     scene.add(sign);
   }
 
-  // Perimeter Walls
   addBox(0, 0, -54, 110, 9.5, 2, matWall, true);
   addBox(0, 0, 54, 110, 9.5, 2, matWall, true);
   addBox(-54, 0, 0, 2, 9.5, 110, matWall, true);
   addBox(54, 0, 0, 2, 9.5, 110, matWall, true);
 
-  // CT Spawn (North, z ~ -44) & T Spawn (South, z ~ +44)
   addBox(-13, 0, -40, 9, 3.4, 2, matWall, true);
   addBox(13, 0, -40, 9, 3.4, 2, matWall, true);
   addBox(0, 0, -34, 3.4, 1.5, 2.2, matCrate);
@@ -1381,14 +1368,12 @@
   addBox(13, 0, 40, 9, 3.4, 2, matWall, true);
   addBox(0, 0, 34, 3.4, 1.5, 2.2, matCrate);
 
-  // Mid Double Doors & Archway
   addBox(-16, 0, 0, 22, 7.8, 3, matWall, true);
   addBox(16, 0, 0, 22, 7.8, 3, matWall, true);
   addBox(0, 5.4, 0, 10, 2.4, 3, matWall, true);
   addBox(-2.7, 0, 1.6, 2.6, 4.6, 0.5, matRedMetal);
   addBox(2.7, 0, -1.6, 2.6, 4.6, 0.5, matRedMetal);
 
-  // Bombsite A (East, x ~ +35, z ~ -18)
   addBox(26, 0, -24, 2, 6.2, 18, matWall, true);
   addBox(36, 0, -15, 4.2, 2.2, 4.2, matCrate);
   addBox(36, 2.2, -15, 2.2, 2.0, 2.2, matCrate);
@@ -1397,17 +1382,15 @@
   addBox(38, 0, 14, 5.8, 1.6, 2.5, matConcrete);
   addBox(32, 0, 22, 2.4, 2.4, 2.4, matCrate);
 
-  // Bombsite B (West, x ~ -35, z ~ -18)
   addBox(-26, 0, -22, 2, 6.2, 16, matWall, true);
   addBox(-38, 0, -16, 3.6, 2.2, 3.6, matCrate);
   addBox(-38, 2.2, -16, 2.0, 1.8, 2.0, matCrate);
   addBox(-43, 0, -26, 6.2, 2.8, 2.6, matRedMetal);
   addSiteSign(-24.95, 3.4, -20, -Math.PI / 2, 'B');
 
-  // B Tunnels & Pillars
   addBox(-34, 0, 12, 3.5, 5.8, 3.5, matWall, true);
   addBox(-34, 0, 26, 3.5, 5.8, 3.5, matWall, true);
-  addBox(-38, 5.6, 19, 14, 0.8, 18, matConcrete); // Tunnel roof
+  addBox(-38, 5.6, 19, 14, 0.8, 18, matConcrete);
   const tunnelLamp = new THREE.PointLight(0xffaa44, 1.4, 18);
   tunnelLamp.position.set(-38, 4.8, 19);
   scene.add(tunnelLamp);
@@ -1415,14 +1398,12 @@
   addBox(-20, 0, 20, 7, 3.4, 2, matWall, true);
   addBox(20, 0, -20, 7, 3.4, 2, matWall, true);
 
-  // Elevated Sniper Platform (Catwalk near Mid-East) + Climbable Steps
   addBox(12, 0, -14, 8, 2.0, 8, matConcrete);
   addBox(12, 2.0, -17.6, 8, 1.1, 0.6, matConcrete);
   for (let s = 0; s < 5; s++) {
     addBox(12, 0, -9.5 + s * 0.7, 4.2, 2.0 - s * 0.4, 0.7, matConcrete);
   }
 
-  // Palm Trees
   function addPalm(x, z) {
     const trunk = new THREE.Mesh(
       new THREE.CylinderGeometry(0.24, 0.44, 6.8, 8),
@@ -1454,7 +1435,7 @@
   ];
 
   /* =========================================================================
-     5. DETAILED 3D FIRST-PERSON VIEWMODELS (AK-47, AWP, USP-S, NAZIS)
+     5. DETAILED 3D FIRST-PERSON VIEWMODELS
      ========================================================================= */
   const viewmodelGroup = new THREE.Group();
   camera.add(viewmodelGroup);
@@ -1465,7 +1446,6 @@
   const matBlade = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.15, metalness: 0.96 });
   const matGlove = new THREE.MeshStandardMaterial({ color: 0x282c34, roughness: 0.85 });
 
-  // 1. AK-47
   const akMesh = new THREE.Group();
   const akRec = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.085, 0.36), matGunMetal);
   const akBar = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.35, 8), matGunMetal);
@@ -1482,7 +1462,6 @@
   akMesh.position.set(0.24, -0.22, -0.42);
   viewmodelGroup.add(akMesh);
 
-  // 2. AWP Sniper Rifle
   const awpMesh = new THREE.Group();
   const awpBody = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.085, 0.56), matOlive);
   const awpBar = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.015, 0.48, 10), matGunMetal);
@@ -1501,7 +1480,6 @@
   awpMesh.visible = false;
   viewmodelGroup.add(awpMesh);
 
-  // 3. USP-S
   const uspMesh = new THREE.Group();
   const uspSlide = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.056, 0.24), matGunMetal);
   const uspSil = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.21, 10), matGunMetal);
@@ -1513,7 +1491,6 @@
   uspMesh.visible = false;
   viewmodelGroup.add(uspMesh);
 
-  // 4. NAZIS
   const knifeMesh = new THREE.Group();
   const kHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.13, 8), matGlove);
   kHandle.rotation.x = Math.PI / 2.3;
@@ -1565,13 +1542,13 @@
   };
 
   const state = {
-    phase: 'join', // 'join' | 'lobby' | 'count' | 'play' | 'pause' | 'done'
+    phase: 'join',
     nickname: 'Spēlētājs',
     room: 'cs3',
     team: 'ct',
-    mode: 'dm',       // 'dm' | '5v5' | 'sniper'
-    weather: 'day',   // 'day' | 'dusk' | 'night'
-    diff: 'normal',   // 'easy' | 'normal' | 'hard'
+    mode: 'dm',
+    weather: 'day',
+    diff: 'normal',
     goalKills: 25,
     sensitivity: 1.4,
     scoreCT: 0,
@@ -1706,7 +1683,6 @@
     state.room = ($('rm').value.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'cs3').slice(0, 20);
     $('err').textContent = '';
 
-    let online = true;
     try {
       if (!firebase.apps.length) {
         firebase.initializeApp({ databaseURL: DB_URL });
@@ -1744,7 +1720,6 @@
         }
       });
     } catch (e) {
-      online = false;
       $('cn').textContent = '○ Bezsaistes režīms (pret gudriem AI botiem)';
       $('cn').style.color = '#fbbf24';
     }
@@ -1836,7 +1811,6 @@
     state.player.deaths = 0;
     state.player.score = 0;
 
-    // Fill teams up to 5v5 with AI bots
     state.bots.forEach(b => scene.remove(b.mesh));
     state.bots = [];
 
@@ -2100,7 +2074,6 @@
       pushPlayerSync(true);
     }
 
-    // Spread calculation
     const horizSpeed = Math.hypot(p.vel.x, p.vel.z);
     let spread = w.baseSpread + (horizSpeed > 0.5 ? w.moveSpread : 0);
     if (p.crouching) spread *= 0.55;
@@ -2122,7 +2095,6 @@
     raycaster.set(eyePos, dir);
     raycaster.far = w.range;
 
-    // --- PAREIZĀ SIENU CAURSIŠANAS BLOKĒŠANA (Raycasting pret sienām un botiem) ---
     const allTargets = [];
     wallMeshes.forEach(m => allTargets.push(m));
     state.bots.forEach(b => {
@@ -2140,11 +2112,9 @@
       const hit = intersects[0];
       hitPoint = hit.point;
 
-      // Ja pirmais objekts ceļā ir siena, lode apstājas un neiet cauri!
       if (wallMeshes.includes(hit.object)) {
         spawnImpactSparks(hitPoint, false);
       } else {
-        // Pārbaudām, kuram botam trāpīja
         for (let i = 0; i < state.bots.length; i++) {
           const b = state.bots[i];
           let matched = false;
@@ -2240,36 +2210,6 @@
     }
   }
 
-  function damagePlayer(dmg, killerBot, headshot) {
-    const p = state.player;
-    if (!p.alive || state.phase !== 'play') return;
-
-    applyDamageWithArmor(p, dmg);
-    const lowEl = $('lowhp');
-    lowEl.classList.add('hit');
-    setTimeout(() => lowEl.classList.remove('hit'), 160);
-
-    if (p.hp <= 0) {
-      p.alive = false;
-      p.deaths++;
-      p.respawnTimer = 3.5;
-      state.killstreak = 0;
-      setScoped(false);
-
-      killerBot.kills++;
-      killerBot.score += headshot ? 150 : 100;
-      if (killerBot.team === 'ct') state.scoreCT++;
-      else state.scoreT++;
-
-      addKillfeed(killerBot.name, killerBot.team, state.nickname, state.team, state.mode === 'sniper' ? 'AWP' : 'AK-47', headshot, true);
-      $('deathMsg').classList.remove('hidden');
-      $('dSub').textContent = `Tevi likvidēja ${killerBot.name} • Atdzimšana pēc 3.5s`;
-      viewmodelGroup.visible = false;
-      checkMatchWinner();
-    }
-    updateHUD();
-  }
-
   function respawnPlayer() {
     const p = state.player;
     p.alive = true;
@@ -2289,7 +2229,148 @@
   }
 
   /* =========================================================================
-     13. ROTATING RADAR MINIMAP, HUD & SCOREBOARD
+     11. UPDATE PLAYER & BOTS & EFFECTS
+     ========================================================================= */
+  function updatePlayer(dt) {
+    const p = state.player;
+    if (!p.alive) return;
+
+    if (p.fireTimer > 0) p.fireTimer -= dt;
+    if (p.reloading) {
+      p.reloadTimer -= dt;
+      if (p.reloadTimer <= 0) {
+        p.reloading = false;
+        const w = WEAPONS[p.weapon];
+        const needed = w.magSize - p.ammo[p.weapon];
+        const taken = Math.min(needed, p.reserve[p.weapon]);
+        p.ammo[p.weapon] += taken;
+        p.reserve[p.weapon] -= taken;
+        $('reloadBar').classList.remove('show');
+      }
+    }
+
+    const w = WEAPONS[p.weapon];
+    const speed = 6.0 * (w ? w.speedMult : 1.0);
+    const moveDir = new THREE.Vector3();
+    if (state.keys['KeyW'] || state.touch['fwd']) moveDir.z -= 1;
+    if (state.keys['KeyS'] || state.touch['back']) moveDir.z += 1;
+    if (state.keys['KeyA'] || state.touch['left']) moveDir.x -= 1;
+    if (state.keys['KeyD'] || state.touch['right']) moveDir.x += 1;
+    moveDir.normalize();
+    moveDir.applyAxisAngle(new THREE.Vector3(0, 1, 0), p.yaw);
+
+    p.vel.x = moveDir.x * speed;
+    p.vel.z = moveDir.z * speed;
+    p.pos.addScaledVector(p.vel, dt);
+    p.onGround = resolveCollisions(p.pos, p.vel, p.height);
+
+    camera.position.copy(p.pos);
+    camera.position.y += p.height;
+    camera.rotation.y = p.yaw;
+    camera.rotation.x = p.pitch;
+  }
+
+  function updateBots(dt) {
+    state.bots.forEach(b => {
+      if (!b.alive) {
+        b.respawnTimer -= dt;
+        if (b.respawnTimer <= 0) {
+          b.alive = true;
+          b.hp = 100;
+          b.ar = 100;
+          b.mesh.visible = true;
+          b.pos.copy(getSpawnPoint(b.team));
+          b.mesh.position.copy(b.pos);
+        }
+        return;
+      }
+
+      const distToPlayer = b.pos.distanceTo(state.player.pos);
+      if (distToPlayer < 24 && state.player.alive) {
+        const targetYaw = Math.atan2(state.player.pos.x - b.pos.x, state.player.pos.z - b.pos.z);
+        b.yaw = targetYaw;
+        b.mesh.rotation.y = b.yaw;
+
+        b.fireTimer -= dt;
+        if (b.fireTimer <= 0) {
+          b.fireTimer = state.diff === 'hard' ? 0.6 : state.diff === 'easy' ? 1.6 : 1.0;
+          if (Math.random() < (state.diff === 'hard' ? 0.65 : 0.4)) {
+            const dmg = Math.floor(Math.random() * 18) + 14;
+            const hs = Math.random() < 0.2;
+            damagePlayer(hs ? dmg * 2 : dmg, b, hs);
+          }
+        }
+      } else {
+        const dir = new THREE.Vector3().subVectors(b.targetWp, b.pos);
+        if (dir.length() < 2.5) {
+          b.targetWp = waypoints[Math.floor(Math.random() * waypoints.length)].clone();
+        } else {
+          dir.y = 0;
+          dir.normalize();
+          b.yaw = Math.atan2(dir.x, dir.z);
+          b.mesh.rotation.y = b.yaw;
+          b.pos.addScaledVector(dir, 3.2 * dt);
+          b.mesh.position.copy(b.pos);
+        }
+      }
+
+      if (b.spottedTimer > 0) b.spottedTimer -= dt;
+    });
+  }
+
+  function updateRemotePlayers(dt) {
+    for (const id in state.remotePlayers) {
+      const rp = state.remotePlayers[id];
+      let m = state.remoteMeshes[id];
+      if (!m) {
+        m = createCharacterMesh(rp.team || 't', rp.n || 'Online');
+        scene.add(m);
+        state.remoteMeshes[id] = m;
+      }
+      m.position.set(rp.x || 0, rp.y || 0, rp.z || 0);
+      m.rotation.y = rp.yaw || 0;
+      m.visible = !!rp.alive;
+    }
+  }
+
+  function updateEffects(dt) {
+    for (let i = state.tracers.length - 1; i >= 0; i--) {
+      state.tracers[i].life -= dt;
+      if (state.tracers[i].life <= 0) {
+        scene.remove(state.tracers[i].line);
+        state.tracers.splice(i, 1);
+      }
+    }
+
+    for (let i = state.particles.length - 1; i >= 0; i--) {
+      const pt = state.particles[i];
+      pt.life -= dt;
+      pt.mesh.position.addScaledVector(pt.vel, dt);
+      pt.vel.y -= 9.8 * dt;
+      if (pt.life <= 0) {
+        scene.remove(pt.mesh);
+        state.particles.splice(i, 1);
+      }
+    }
+
+    for (let i = state.casings.length - 1; i >= 0; i--) {
+      const c = state.casings[i];
+      c.life -= dt;
+      c.mesh.position.addScaledVector(c.vel, dt);
+      c.vel.y -= 9.8 * dt;
+      if (c.mesh.position.y <= 0) {
+        c.mesh.position.y = 0;
+        c.vel.set(0, 0, 0);
+      }
+      if (c.life <= 0) {
+        scene.remove(c.mesh);
+        state.casings.splice(i, 1);
+      }
+    }
+  }
+
+  /* =========================================================================
+     12. RADAR MINIMAP, HUD & SCOREBOARD
      ========================================================================= */
   const mmCanvas = $('minimap');
   const mmCtx = mmCanvas.getContext('2d');
@@ -2311,12 +2392,10 @@
     mmCtx.fillStyle = 'rgba(10, 14, 22, 0.92)';
     mmCtx.fillRect(0, 0, w, h);
 
-    // Rotate radar around player's heading
     mmCtx.translate(cx, cy);
     mmCtx.rotate(p.yaw);
     mmCtx.translate(-p.pos.x * scale, -p.pos.z * scale);
 
-    // Walls
     mmCtx.fillStyle = 'rgba(205, 175, 125, 0.42)';
     for (let i = 0; i < colliders.length; i++) {
       const b = colliders[i];
@@ -2327,7 +2406,6 @@
       );
     }
 
-    // Bots on Radar
     for (let i = 0; i < state.bots.length; i++) {
       const b = state.bots[i];
       if (!b.alive) continue;
@@ -2339,20 +2417,8 @@
       mmCtx.fill();
     }
 
-    // Remote Players on Radar
-    for (const id in state.remotePlayers) {
-      const rp = state.remotePlayers[id];
-      if (!rp.alive) continue;
-      const isAlly = rp.team === state.team;
-      mmCtx.fillStyle = isAlly ? '#3fa9f5' : '#ff3b30';
-      mmCtx.beginPath();
-      mmCtx.arc((rp.x || 0) * scale, (rp.z || 0) * scale, 3.8, 0, Math.PI * 2);
-      mmCtx.fill();
-    }
-
     mmCtx.restore();
 
-    // Player Center Marker & View Cone
     mmCtx.fillStyle = 'rgba(52, 199, 89, 0.22)';
     mmCtx.beginPath();
     mmCtx.moveTo(cx, cy);
@@ -2452,7 +2518,7 @@
   }
 
   /* =========================================================================
-     14. LOBBY OPTION BUTTONS & UI EVENT HANDLERS
+     13. LOBBY & EVENT HANDLERS
      ========================================================================= */
   const modeLabel = m => ({ dm: 'Deathmatch', '5v5': 'Komandu kauja 5v5', sniper: 'Snaiperu duelis' }[m] || 'Deathmatch');
 
@@ -2559,9 +2625,9 @@
   document.addEventListener('mousedown', e => {
     if (e.button === 0) {
       state.mouseDown = true;
-      if (state.phase === 'play') {
+      if (state.phase === 'play' || state.phase === 'count') {
         if (!mobile && document.pointerLockElement !== canvasEl) requestLock();
-        else playerShoot();
+        if (state.phase === 'play') playerShoot();
       }
     } else if (e.button === 2 && state.phase === 'play') {
       setScoped(!state.scoped);
@@ -2620,7 +2686,6 @@
     if (e.code === 'Tab') $('scoreboard').classList.add('hidden');
   });
 
-  // Mobile Touch Controls
   document.querySelectorAll('#tc button').forEach(btn => {
     const k = btn.dataset.k;
     btn.addEventListener('pointerdown', e => {
@@ -2642,7 +2707,7 @@
   });
 
   /* =========================================================================
-     15. MAIN ANIMATION LOOP
+     14. MAIN ANIMATION LOOP
      ========================================================================= */
   let lastTime = performance.now();
 
