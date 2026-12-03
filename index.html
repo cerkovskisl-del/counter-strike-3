@@ -789,7 +789,8 @@
 
   const $ = id => document.getElementById(id);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&', '<': '<', '>': '>', '"': '"' }[c]));
+  const ESC_MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  const esc = s => String(s).replace(/[&<>"']/g, c => ESC_MAP[c]);
   const mobile = matchMedia('(pointer:coarse)').matches;
 
   /* =========================================================================
@@ -1431,8 +1432,95 @@
     new THREE.Vector3(-36, 0, -20), new THREE.Vector3(36, 0, -20), new THREE.Vector3(0, 0, -14),
     new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, 14), new THREE.Vector3(-38, 0, 18),
     new THREE.Vector3(38, 0, 18), new THREE.Vector3(-22, 0, 38), new THREE.Vector3(22, 0, 38),
-    new THREE.Vector3(0, 0, 44), new THREE.Vector3(12, 2.0, -14)
+    new THREE.Vector3(0, 0, 44), new THREE.Vector3(12, 0, -6)
   ];
+
+  /* --- Navigācijas režģis ar BFS (8 virzieni) --- */
+  const NAV = (() => {
+    const SIZE = 124;
+    const CELL = 2;
+    const N = Math.ceil(SIZE / CELL);
+    const HALF = SIZE / 2;
+    const blocked = new Uint8Array(N * N);
+    const toCell = v => clamp(Math.floor((v + HALF) / CELL), 0, N - 1);
+    const toWorld = c => c * CELL - HALF + CELL / 2;
+
+    for (let gz = 0; gz < N; gz++) {
+      for (let gx = 0; gx < N; gx++) {
+        const wx = toWorld(gx);
+        const wz = toWorld(gz);
+        if (Math.abs(wx) > 52.5 || Math.abs(wz) > 52.5) { blocked[gz * N + gx] = 1; continue; }
+        for (let i = 0; i < colliders.length; i++) {
+          const b = colliders[i];
+          if (b.maxY < 0.75) continue;
+          if (wx > b.minX - 0.5 && wx < b.maxX + 0.5 && wz > b.minZ - 0.5 && wz < b.maxZ + 0.5) {
+            blocked[gz * N + gx] = 1;
+            break;
+          }
+        }
+      }
+    }
+
+    function nearestFree(idx) {
+      if (idx >= 0 && !blocked[idx]) return idx;
+      const cx = idx % N, cz = (idx / N) | 0;
+      for (let r = 1; r <= 6; r++) {
+        for (let dz = -r; dz <= r; dz++) {
+          for (let dx = -r; dx <= r; dx++) {
+            const x = cx + dx, z = cz + dz;
+            if (x < 0 || z < 0 || x >= N || z >= N) continue;
+            const ni = z * N + x;
+            if (!blocked[ni]) return ni;
+          }
+        }
+      }
+      return -1;
+    }
+
+    function findPath(sx, sz, tx, tz) {
+      const start = nearestFree(toCell(sx) + toCell(sz) * N);
+      const goal = nearestFree(toCell(tx) + toCell(tz) * N);
+      if (start < 0 || goal < 0) return null;
+      if (start === goal) return [{ x: tx, z: tz }];
+
+      const prev = new Int32Array(N * N).fill(-1);
+      const seen = new Uint8Array(N * N);
+      const queue = new Int32Array(N * N);
+      let head = 0, tail = 0;
+      queue[tail++] = start;
+      seen[start] = 1;
+      const offs = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+
+      while (head < tail) {
+        const cur = queue[head++];
+        if (cur === goal) break;
+        const cx = cur % N, cz = (cur / N) | 0;
+        for (let o = 0; o < 8; o++) {
+          const nx = cx + offs[o][0], nz = cz + offs[o][1];
+          if (nx < 0 || nz < 0 || nx >= N || nz >= N) continue;
+          const ni = nz * N + nx;
+          if (seen[ni] || blocked[ni]) continue;
+          seen[ni] = 1;
+          prev[ni] = cur;
+          queue[tail++] = ni;
+        }
+      }
+      if (!seen[goal]) return null;
+
+      const path = [];
+      let cur = goal;
+      let guard = 0;
+      while (cur !== start && cur >= 0 && guard++ < N * N) {
+        path.push({ x: toWorld(cur % N), z: toWorld((cur / N) | 0) });
+        cur = prev[cur];
+      }
+      path.reverse();
+      path.push({ x: tx, z: tz });
+      return path;
+    }
+
+    return { findPath };
+  })();
 
   /* =========================================================================
      5. DETAILED 3D FIRST-PERSON VIEWMODELS
@@ -1503,6 +1591,12 @@
   knifeMesh.visible = false;
   viewmodelGroup.add(knifeMesh);
 
+  const MUZZLE = {
+    ak: [0.24, -0.16, -0.85],
+    awp: [0.24, -0.19, -0.98],
+    usp: [0.23, -0.20, -0.62]
+  };
+
   const muzzleLight = new THREE.PointLight(0xffaa33, 0, 14);
   muzzleLight.position.set(0.24, -0.16, -0.85);
   camera.add(muzzleLight);
@@ -1559,6 +1653,7 @@
     inspectTimer: 0,
     roundStartAt: 0,
     lastCd: 0,
+    remoteHp: {},
     player: {
       alive: true, hp: 100, ar: 100,
       pos: new THREE.Vector3(0, 0, -44),
@@ -1568,7 +1663,7 @@
       weapon: 'ak',
       ammo: { ak: 30, awp: 5, usp: 12, knife: Infinity },
       reserve: { ak: 90, awp: 20, usp: 36, knife: Infinity },
-      reloading: false, reloadTimer: 0, fireTimer: 0, recoilKick: 0,
+      reloading: false, reloadTimer: 0, fireTimer: 0, recoil: 0,
       bobPhase: 0, stepDist: 0, respawnTimer: 0,
       kills: 0, deaths: 0, score: 0
     },
@@ -1629,6 +1724,7 @@
 
     const head = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.30, 0.28), matHead);
     head.position.set(0, 1.62, 0); head.castShadow = true;
+    head.userData.isHead = true;
 
     const visor = new THREE.Mesh(
       new THREE.BoxGeometry(0.26, 0.09, 0.05),
@@ -1638,6 +1734,7 @@
 
     const gun = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.1, 0.72), matGunMetal);
     gun.position.set(0.22, 1.18, 0.28);
+    gun.userData.isGun = true;
 
     const tagSprite = makeNameTag(nameLabel, team);
     group.add(legL, legR, torso, head, visor, gun, tagSprite);
@@ -1649,6 +1746,7 @@
      8. FIREBASE REALTIME DATABASE MULTIPLAYER LOBBY & SYNC
      ========================================================================= */
   const DB_URL = 'https://msinas-default-rtdb.europe-west1.firebasedatabase.app';
+  let fbDb = null;
   let fbRoomRef = null;
   let fbMeRef = null;
   let fbPushInterval = 0;
@@ -1661,6 +1759,12 @@
     clearInterval(fbPushInterval);
     fbPushInterval = 0;
     try {
+      if (fbDb) {
+        fbDb.ref('.info/serverTimeOffset').off();
+        fbDb.ref('.info/connected').off();
+      }
+    } catch (e) {}
+    try {
       if (fbRoomRef) {
         fbRoomRef.child('players').off();
         fbRoomRef.child('match').off();
@@ -1671,6 +1775,7 @@
     fbMeRef = null;
     myId = null;
     state.remotePlayers = {};
+    state.remoteHp = {};
     Object.values(state.remoteMeshes).forEach(m => scene.remove(m));
     state.remoteMeshes = {};
   }
@@ -1688,6 +1793,7 @@
         firebase.initializeApp({ databaseURL: DB_URL });
       }
       const db = firebase.database();
+      fbDb = db;
       db.ref('.info/serverTimeOffset').on('value', s => { serverOffset = s.val() || 0; });
       db.ref('.info/connected').on('value', s => {
         $('cn').textContent = s.val() ? '● Savienots ar serveri' : '○ Bezsaistes režīms (pret botiem)';
@@ -1787,11 +1893,15 @@
   const BOT_NAMES_CT = ['Kārlis_LV', 'Rihards', 'Viper_CT', 'Jānis_Pro', 'FrostBite'];
   const BOT_NAMES_T = ['Artūrs99', 'Shadow_T', 'Edgars_AK', 'Reinis', 'SandStorm'];
 
+  const SPAWNS = {
+    ct: [[0, -44], [-14, -45], [14, -45], [-26, -42], [26, -42], [-8, -40], [8, -40]],
+    t: [[0, 44], [-14, 45], [14, 45], [-26, 42], [26, 42], [-8, 40], [8, 40]]
+  };
+
   function getSpawnPoint(team) {
-    const baseZ = team === 'ct' ? -44 : 44;
-    const spreadX = (Math.random() - 0.5) * 32;
-    const spreadZ = (Math.random() - 0.5) * 5;
-    return new THREE.Vector3(spreadX, 0, baseZ + spreadZ);
+    const list = SPAWNS[team] || SPAWNS.ct;
+    const base = list[Math.floor(Math.random() * list.length)];
+    return new THREE.Vector3(base[0] + (Math.random() - 0.5) * 1.6, 0, base[1] + (Math.random() - 0.5) * 1.6);
   }
 
   function startSynchronizedMatch(cfg) {
@@ -1810,6 +1920,7 @@
     state.player.kills = 0;
     state.player.deaths = 0;
     state.player.score = 0;
+    state.remoteHp = {};
 
     state.bots.forEach(b => scene.remove(b.mesh));
     state.bots = [];
@@ -1830,6 +1941,10 @@
     for (let i = 0; i < tBotsNeeded; i++) {
       state.bots.push(createBotEntity(BOT_NAMES_T[i % BOT_NAMES_T.length], 't'));
     }
+
+    document.querySelectorAll('#wslots .slot').forEach(el => {
+      el.classList.toggle('hidden', state.mode === 'sniper' && (el.dataset.s === 'ak' || el.dataset.s === 'usp'));
+    });
 
     respawnPlayer();
     if (state.mode === 'sniper') selectWeapon('awp');
@@ -1859,7 +1974,11 @@
       strafeTimer: 1.4,
       respawnTimer: 0,
       kills: 0, deaths: 0, score: 0,
-      spottedTimer: 0
+      spottedTimer: 0,
+      think: Math.random() * 0.6,
+      path: null,
+      pathIdx: 0,
+      stuck: 0
     };
   }
 
@@ -1928,6 +2047,7 @@
     p.weapon = key;
     p.reloading = false;
     p.reloadTimer = 0;
+    p.recoil = 0;
     state.inspectTimer = 0;
     $('reloadBar').classList.remove('show');
 
@@ -1968,14 +2088,14 @@
     state.tracers.push({ line, life: 0.08 });
   }
 
+  const SPARK_GEO = new THREE.BoxGeometry(0.05, 0.05, 0.05);
+  const SPARK_SAND = new THREE.MeshBasicMaterial({ color: 0xffd166 });
+  const SPARK_BLOOD = new THREE.MeshBasicMaterial({ color: 0xd90429 });
+
   function spawnImpactSparks(point, isBlood = false) {
     const count = isBlood ? 8 : 6;
-    const color = isBlood ? 0xd90429 : 0xffd166;
     for (let i = 0; i < count; i++) {
-      const m = new THREE.Mesh(
-        new THREE.BoxGeometry(0.055, 0.055, 0.055),
-        new THREE.MeshBasicMaterial({ color })
-      );
+      const m = new THREE.Mesh(SPARK_GEO, isBlood ? SPARK_BLOOD : SPARK_SAND);
       m.position.copy(point);
       scene.add(m);
       state.particles.push({
@@ -2052,7 +2172,6 @@
     }
 
     p.fireTimer = w.fireRate;
-    p.recoilKick = 1.0;
     state.inspectTimer = 0;
 
     if (p.weapon === 'ak') sfx.playAK(0);
@@ -2060,8 +2179,11 @@
     else if (p.weapon === 'usp') sfx.playUSP(0);
     else sfx.playKnife();
 
+    const mz = MUZZLE[p.weapon] || MUZZLE.ak;
     if (p.weapon !== 'knife') {
       spawnShellCasing();
+      muzzleLight.position.set(mz[0], mz[1], mz[2]);
+      flashMesh.position.set(mz[0], mz[1], mz[2]);
       muzzleLight.intensity = 3.8;
       if (!state.scoped) {
         flashMesh.visible = true;
@@ -2088,7 +2210,7 @@
     dir.z += (Math.random() - 0.5) * spread;
     dir.normalize();
 
-    p.pitch = Math.min(Math.PI / 2 - 0.05, p.pitch + w.recoilPitch);
+    p.recoil = Math.min(0.42, p.recoil + w.recoilPitch);
     p.yaw += (Math.random() - 0.5) * w.recoilYaw;
 
     const eyePos = camera.getWorldPosition(new THREE.Vector3());
@@ -2102,10 +2224,15 @@
         b.mesh.traverse(child => { if (child.isMesh) allTargets.push(child); });
       }
     });
+    for (const id in state.remoteMeshes) {
+      const m = state.remoteMeshes[id];
+      if (m.visible) m.traverse(ch => { if (ch.isMesh) allTargets.push(ch); });
+    }
 
     const intersects = raycaster.intersectObjects(allTargets, false);
     let hitPoint = eyePos.clone().addScaledVector(dir, w.range);
     let hitBot = null;
+    let hitRemoteId = null;
     let isHeadshot = false;
 
     if (intersects.length > 0) {
@@ -2118,29 +2245,36 @@
         for (let i = 0; i < state.bots.length; i++) {
           const b = state.bots[i];
           let matched = false;
-          b.mesh.traverse(child => {
-            if (child === hit.object) matched = true;
-          });
-          if (matched) {
-            hitBot = b;
-            isHeadshot = (hit.object === b.mesh.userData.head);
-            break;
+          b.mesh.traverse(child => { if (child === hit.object) matched = true; });
+          if (matched) { hitBot = b; isHeadshot = !!hit.object.userData.isHead; break; }
+        }
+        if (!hitBot) {
+          for (const id in state.remoteMeshes) {
+            let matched = false;
+            state.remoteMeshes[id].traverse(child => { if (child === hit.object) matched = true; });
+            if (matched) { hitRemoteId = id; isHeadshot = !!hit.object.userData.isHead; break; }
           }
         }
       }
     }
 
-    if (p.weapon !== 'knife') {
-      const muzzleWorld = new THREE.Vector3(0.22, -0.15, -0.75).applyMatrix4(camera.matrixWorld);
-      spawnTracer(muzzleWorld, hitPoint, false);
-    }
+    const dmg = Math.round(w.damage * (isHeadshot ? w.hsMult : 1));
 
     if (hitBot) {
-      const dmg = Math.round(w.damage * (isHeadshot ? w.hsMult : 1));
       sfx.playHit(isHeadshot);
       showHitmarker(isHeadshot);
       spawnImpactSparks(hitPoint, true);
       damageBot(hitBot, dmg, p, w.name, isHeadshot);
+    } else if (hitRemoteId) {
+      sfx.playHit(isHeadshot);
+      showHitmarker(isHeadshot);
+      spawnImpactSparks(hitPoint, true);
+      damageRemote(hitRemoteId, dmg, isHeadshot);
+    }
+
+    if (p.weapon !== 'knife') {
+      const muzzleWorld = new THREE.Vector3(mz[0], mz[1], mz[2]).applyMatrix4(camera.matrixWorld);
+      spawnTracer(muzzleWorld, hitPoint, false);
     }
 
     if (w.magSize !== Infinity && p.ammo[p.weapon] === 0 && p.reserve[p.weapon] > 0) {
@@ -2157,6 +2291,68 @@
       hpLoss = rawDmg - Math.round(absorbed * 0.65);
     }
     entity.hp = Math.max(0, entity.hp - hpLoss);
+  }
+
+  function damagePlayer(rawDmg, attacker, headshot) {
+    const p = state.player;
+    if (!p.alive || state.phase !== 'play') return;
+    applyDamageWithArmor(p, rawDmg);
+    $('lowhp').classList.add('hit');
+    clearTimeout(damagePlayer._t);
+    damagePlayer._t = setTimeout(() => $('lowhp').classList.remove('hit'), 130);
+    if (p.hp <= 0) killPlayer(attacker, headshot);
+    updateHUD();
+  }
+
+  function killPlayer(attacker, headshot) {
+    const p = state.player;
+    p.alive = false;
+    p.hp = 0;
+    p.deaths++;
+    p.reloading = false;
+    p.recoil = 0;
+    p.respawnTimer = 3.2;
+    setScoped(false);
+    viewmodelGroup.visible = false;
+    $('reloadBar').classList.remove('show');
+
+    const killerName = attacker ? attacker.name : 'Pasaule';
+    const killerTeam = attacker ? attacker.team : (state.team === 'ct' ? 't' : 'ct');
+    if (attacker) { attacker.kills++; attacker.score += headshot ? 150 : 100; }
+    if (killerTeam === 'ct') state.scoreCT++; else state.scoreT++;
+
+    addKillfeed(killerName, killerTeam, state.nickname, state.team, 'AK-47', headshot, true);
+    $('dSub').textContent = `Nogalināja ${killerName}${headshot ? ' (šāviens galvā)' : ''}`;
+    $('deathMsg').classList.remove('hidden');
+    pushPlayerSync(true);
+    updateHUD();
+    checkMatchWinner();
+  }
+
+  function damageRemote(id, dmg, headshot, attacker = null) {
+    const rp = state.remotePlayers[id];
+    if (!rp || !rp.alive) return;
+    const hp = (state.remoteHp[id] ?? 100) - dmg;
+    state.remoteHp[id] = Math.max(0, hp);
+    if (hp > 0) return;
+
+    const killerName = attacker ? attacker.name : state.nickname;
+    const killerTeam = attacker ? attacker.team : state.team;
+    addKillfeed(killerName, killerTeam, rp.n, rp.team || 't', 'AK-47', headshot, !attacker);
+
+    if (attacker) {
+      attacker.kills++;
+      attacker.score += headshot ? 150 : 100;
+    } else {
+      state.player.kills++;
+      state.player.score += headshot ? 150 : 100;
+      triggerStreakBanner(headshot ? 'ŠĀVIENS GALVĀ!' : 'PRETINIEKS KRITIS!');
+    }
+
+    if (killerTeam === 'ct') state.scoreCT++; else state.scoreT++;
+    updateHUD();
+    checkMatchWinner();
+    pushPlayerSync(true);
   }
 
   function checkMatchWinner() {
@@ -2219,6 +2415,10 @@
     p.vel.set(0, 0, 0);
     p.yaw = state.team === 'ct' ? Math.PI : 0;
     p.pitch = 0;
+    p.recoil = 0;
+    p.crouching = false;
+    p.height = 1.72;
+    p.respawnTimer = 0;
     p.ammo = { ak: 30, awp: 5, usp: 12, knife: Infinity };
     p.reserve = { ak: 90, awp: 20, usp: 36, knife: Infinity };
     p.reloading = false;
@@ -2233,7 +2433,17 @@
      ========================================================================= */
   function updatePlayer(dt) {
     const p = state.player;
-    if (!p.alive) return;
+
+    if (p.recoil > 0) p.recoil = Math.max(0, p.recoil - dt * (p.fireTimer > 0 ? 2.2 : 9.0));
+
+    if (!p.alive) {
+      if (state.phase === 'play' && p.respawnTimer > 0) {
+        p.respawnTimer -= dt;
+        $('dSub').textContent = `Atdzimšana pēc ${Math.max(0, p.respawnTimer).toFixed(1)}s`;
+        if (p.respawnTimer <= 0) respawnPlayer();
+      }
+      return;
+    }
 
     if (p.fireTimer > 0) p.fireTimer -= dt;
     if (p.reloading) {
@@ -2249,8 +2459,17 @@
       }
     }
 
+    p.crouching = !!(state.keys['KeyC'] || state.touch['crouch']);
+    const targetH = p.crouching ? 1.12 : 1.72;
+    p.height += (targetH - p.height) * Math.min(1, dt * 14);
+
     const w = WEAPONS[p.weapon];
-    const speed = 6.0 * (w ? w.speedMult : 1.0);
+    const sprinting = (state.keys['ShiftLeft'] || state.keys['ShiftRight']) && !p.crouching;
+    let speed = 6.0 * (w ? w.speedMult : 1.0);
+    if (sprinting) speed *= 1.35;
+    if (p.crouching) speed *= 0.52;
+    if (!p.onGround) speed *= 0.94;
+
     const moveDir = new THREE.Vector3();
     if (state.keys['KeyW'] || state.touch['fwd']) moveDir.z -= 1;
     if (state.keys['KeyS'] || state.touch['back']) moveDir.z += 1;
@@ -2261,17 +2480,89 @@
 
     p.vel.x = moveDir.x * speed;
     p.vel.z = moveDir.z * speed;
+
+    if ((state.keys['Space'] || state.touch['jump']) && p.onGround && !p.crouching) {
+      p.vel.y = 5.6;
+      p.onGround = false;
+    }
+
+    p.vel.y -= 20 * dt;
     p.pos.addScaledVector(p.vel, dt);
     p.onGround = resolveCollisions(p.pos, p.vel, p.height);
+    if (p.onGround && p.vel.y < 0) p.vel.y = 0;
+
+    const horiz = Math.hypot(p.vel.x, p.vel.z);
+    const bobAmp = p.onGround ? Math.min(1, horiz / 6) : 0;
+    p.bobPhase += dt * (sprinting ? 13 : 9) * (bobAmp > 0.05 ? 1 : 0.25);
 
     camera.position.copy(p.pos);
-    camera.position.y += p.height;
+    camera.position.y += p.height + Math.sin(p.bobPhase * 2) * 0.018 * bobAmp;
     camera.rotation.y = p.yaw;
-    camera.rotation.x = p.pitch;
+    camera.rotation.x = clamp(p.pitch + p.recoil, -Math.PI / 2 + 0.05, Math.PI / 2 - 0.05);
+
+    p.stepDist += horiz * dt;
+    if (p.onGround && p.stepDist > (sprinting ? 2.6 : 1.9)) {
+      p.stepDist = 0;
+      sfx.playStep();
+    }
+
+    if (state.inspectTimer > 0) state.inspectTimer = Math.max(0, state.inspectTimer - dt * 0.9);
+    const insp = state.inspectTimer > 0 ? Math.sin((1 - state.inspectTimer) * Math.PI) : 0;
+    viewmodelGroup.position.set(
+      Math.sin(p.bobPhase) * 0.008 * bobAmp,
+      -Math.abs(Math.cos(p.bobPhase)) * 0.010 * bobAmp - insp * 0.10,
+      insp * 0.06
+    );
+    viewmodelGroup.rotation.set(-insp * 0.5, insp * 1.1, Math.sin(p.bobPhase) * 0.01 * bobAmp);
+  }
+
+  const botRay = new THREE.Raycaster();
+  const _bFrom = new THREE.Vector3();
+  const _bTo = new THREE.Vector3();
+  const _bTarget = new THREE.Vector3();
+
+  function hasLOS(from, to) {
+    _bFrom.copy(from); _bFrom.y += 1.5;
+    _bTo.copy(to); _bTo.y += 1.3;
+    const dist = _bFrom.distanceTo(_bTo);
+    if (dist > 42) return false;
+    botRay.set(_bFrom, _bTo.sub(_bFrom).normalize());
+    botRay.far = dist;
+    const hits = botRay.intersectObjects(wallMeshes, false);
+    return hits.length === 0 || hits[0].distance >= dist - 0.5;
+  }
+
+  function nearestEnemy(bot) {
+    let best = null;
+    let bestScore = Infinity;
+    const consider = (pos, kind, ref) => {
+      const d = bot.pos.distanceTo(pos);
+      const score = kind === 'player' ? d * 0.75 : d;
+      if (score < bestScore) {
+        bestScore = score;
+        best = { pos: pos.clone(), kind, ref };
+      }
+    };
+
+    if (state.player.alive && state.team !== bot.team) consider(state.player.pos, 'player', null);
+    for (let i = 0; i < state.bots.length; i++) {
+      const o = state.bots[i];
+      if (!o.alive || o.team === bot.team) continue;
+      consider(o.pos, 'bot', o);
+    }
+    for (const id in state.remotePlayers) {
+      const rp = state.remotePlayers[id];
+      if (!rp.alive || rp.team === bot.team) continue;
+      _bTarget.set(rp.x || 0, rp.y || 0, rp.z || 0);
+      consider(_bTarget, 'remote', id);
+    }
+    return best;
   }
 
   function updateBots(dt) {
-    state.bots.forEach(b => {
+    for (let i = 0; i < state.bots.length; i++) {
+      const b = state.bots[i];
+
       if (!b.alive) {
         b.respawnTimer -= dt;
         if (b.respawnTimer <= 0) {
@@ -2281,41 +2572,101 @@
           b.mesh.visible = true;
           b.pos.copy(getSpawnPoint(b.team));
           b.mesh.position.copy(b.pos);
+          b.path = null;
         }
-        return;
+        continue;
       }
 
+      b.think -= dt;
+      b.fireTimer -= dt;
+      if (b.spottedTimer > 0) b.spottedTimer -= dt;
+
+      const enemy = nearestEnemy(b);
+      const distToEnemy = enemy ? b.pos.distanceTo(enemy.pos) : Infinity;
       const distToPlayer = b.pos.distanceTo(state.player.pos);
-      if (distToPlayer < 24 && state.player.alive) {
-        const targetYaw = Math.atan2(state.player.pos.x - b.pos.x, state.player.pos.z - b.pos.z);
-        b.yaw = targetYaw;
+      const seesEnemy = !!enemy && distToEnemy < 38 && hasLOS(b.pos, enemy.pos);
+      const engage = seesEnemy && distToEnemy < 26;
+
+      if (engage) {
+        b.path = null;
+        b.yaw = Math.atan2(enemy.pos.x - b.pos.x, enemy.pos.z - b.pos.z);
         b.mesh.rotation.y = b.yaw;
 
-        b.fireTimer -= dt;
+        b.strafeTimer -= dt;
+        if (b.strafeTimer <= 0) {
+          b.strafeTimer = 1.0 + Math.random() * 1.4;
+          b.strafeDir *= -1;
+        }
+        b.pos.x += Math.cos(b.yaw) * b.strafeDir * 1.8 * dt;
+        b.pos.z -= Math.sin(b.yaw) * b.strafeDir * 1.8 * dt;
+        resolveCollisions(b.pos, new THREE.Vector3(), 1.7);
+        b.mesh.position.copy(b.pos);
+
         if (b.fireTimer <= 0) {
-          b.fireTimer = state.diff === 'hard' ? 0.6 : state.diff === 'easy' ? 1.6 : 1.0;
-          if (Math.random() < (state.diff === 'hard' ? 0.65 : 0.4)) {
-            const dmg = Math.floor(Math.random() * 18) + 14;
-            const hs = Math.random() < 0.2;
-            damagePlayer(hs ? dmg * 2 : dmg, b, hs);
+          const base = state.diff === 'hard' ? 0.5 : state.diff === 'easy' ? 1.35 : 0.85;
+          b.fireTimer = base * (0.75 + Math.random() * 0.6);
+
+          const hitChance = state.diff === 'hard' ? 0.6 : state.diff === 'easy' ? 0.33 : 0.44;
+          const muzzle = new THREE.Vector3(b.pos.x, b.pos.y + 1.25, b.pos.z);
+          const aim = new THREE.Vector3(enemy.pos.x, enemy.pos.y + 1.3, enemy.pos.z);
+          const miss = new THREE.Vector3(
+            (Math.random() - 0.5) * 2.2,
+            (Math.random() - 0.5) * 1.8,
+            (Math.random() - 0.5) * 2.2
+          );
+          const hit = Math.random() < hitChance;
+
+          spawnTracer(muzzle, hit ? aim : aim.clone().add(miss), true);
+          sfx.playAK(distToPlayer);
+
+          if (hit) {
+            const dmg = Math.round(9 + Math.random() * 13);
+            const hs = Math.random() < 0.16;
+            const finalDmg = hs ? Math.round(dmg * 1.8) : dmg;
+            if (enemy.kind === 'player') damagePlayer(finalDmg, b, hs);
+            else if (enemy.kind === 'bot') damageBot(enemy.ref, finalDmg, b, 'AK-47', hs);
+            else damageRemote(enemy.ref, finalDmg, hs, b);
           }
         }
-      } else {
-        const dir = new THREE.Vector3().subVectors(b.targetWp, b.pos);
-        if (dir.length() < 2.5) {
-          b.targetWp = waypoints[Math.floor(Math.random() * waypoints.length)].clone();
-        } else {
-          dir.y = 0;
-          dir.normalize();
-          b.yaw = Math.atan2(dir.x, dir.z);
-          b.mesh.rotation.y = b.yaw;
-          b.pos.addScaledVector(dir, 3.2 * dt);
-          b.mesh.position.copy(b.pos);
-        }
+        continue;
       }
 
-      if (b.spottedTimer > 0) b.spottedTimer -= dt;
-    });
+      if (!b.path || b.pathIdx >= b.path.length || b.think <= 0) {
+        b.think = 0.9 + Math.random() * 0.7;
+        const goal = enemy ? enemy.pos : waypoints[Math.floor(Math.random() * waypoints.length)];
+        const rawPath = NAV.findPath(b.pos.x, b.pos.z, goal.x, goal.z);
+        b.path = rawPath && rawPath.length ? rawPath : [{ x: goal.x, z: goal.z }];
+        b.pathIdx = 0;
+      }
+
+      const node = b.path[b.pathIdx];
+      if (!node) { b.path = null; continue; }
+
+      const dx = node.x - b.pos.x;
+      const dz = node.z - b.pos.z;
+      const d = Math.hypot(dx, dz);
+
+      if (d < 1.1) { b.pathIdx++; continue; }
+
+      const nx = dx / d;
+      const nz = dz / d;
+      b.yaw = Math.atan2(nx, nz);
+      b.mesh.rotation.y = b.yaw;
+
+      const beforeX = b.pos.x;
+      const beforeZ = b.pos.z;
+      b.pos.x += nx * 3.3 * dt;
+      b.pos.z += nz * 3.3 * dt;
+      resolveCollisions(b.pos, new THREE.Vector3(), 1.7);
+      b.mesh.position.copy(b.pos);
+
+      if (Math.hypot(b.pos.x - beforeX, b.pos.z - beforeZ) < 0.012) {
+        b.stuck += dt;
+        if (b.stuck > 0.35) { b.stuck = 0; b.path = null; b.think = 0; }
+      } else {
+        b.stuck = 0;
+      }
+    }
   }
 
   function updateRemotePlayers(dt) {
@@ -2330,6 +2681,7 @@
       m.position.set(rp.x || 0, rp.y || 0, rp.z || 0);
       m.rotation.y = rp.yaw || 0;
       m.visible = !!rp.alive;
+      if (!rp.alive) delete state.remoteHp[id];
     }
   }
 
@@ -2396,9 +2748,12 @@
     mmCtx.rotate(p.yaw);
     mmCtx.translate(-p.pos.x * scale, -p.pos.z * scale);
 
+    const viewR = 44;
     mmCtx.fillStyle = 'rgba(205, 175, 125, 0.42)';
     for (let i = 0; i < colliders.length; i++) {
       const b = colliders[i];
+      if (Math.abs((b.minX + b.maxX) / 2 - p.pos.x) > viewR) continue;
+      if (Math.abs((b.minZ + b.maxZ) / 2 - p.pos.z) > viewR) continue;
       mmCtx.fillRect(
         b.minX * scale, b.minZ * scale,
         Math.max(1.5, (b.maxX - b.minX) * scale),
@@ -2414,6 +2769,15 @@
       mmCtx.fillStyle = isAlly ? '#3fa9f5' : '#ff3b30';
       mmCtx.beginPath();
       mmCtx.arc(b.pos.x * scale, b.pos.z * scale, 3.4, 0, Math.PI * 2);
+      mmCtx.fill();
+    }
+
+    for (const id in state.remotePlayers) {
+      const rp = state.remotePlayers[id];
+      if (!rp.alive) continue;
+      mmCtx.fillStyle = rp.team === state.team ? '#3fa9f5' : '#ff3b30';
+      mmCtx.beginPath();
+      mmCtx.arc((rp.x || 0) * scale, (rp.z || 0) * scale, 3.4, 0, Math.PI * 2);
       mmCtx.fill();
     }
 
@@ -2606,8 +2970,9 @@
 
   document.addEventListener('pointerlockchange', () => {
     const locked = (document.pointerLockElement === canvasEl);
+    const wantPrompt = !locked && state.player.alive;
     if ((state.phase === 'play' || state.phase === 'count') && !mobile) {
-      $('lockPrompt').classList.toggle('hidden', locked);
+      $('lockPrompt').classList.toggle('hidden', !wantPrompt);
     } else {
       $('lockPrompt').classList.add('hidden');
     }
@@ -2648,6 +3013,7 @@
   document.addEventListener('keydown', e => {
     if (e.target && e.target.tagName === 'INPUT') return;
     state.keys[e.code] = true;
+    if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();
 
     if (state.phase !== 'play' && state.phase !== 'count' && state.phase !== 'pause') return;
 
@@ -2736,6 +3102,7 @@
       drawMinimap();
     } else if (state.phase === 'play') {
       updatePlayer(dt);
+      if (state.mouseDown || state.touch['fire']) playerShoot();
       updateBots(dt);
       updateRemotePlayers(dt);
       updateEffects(dt);
@@ -2746,6 +3113,7 @@
       camera.lookAt(0, 2, 0);
     }
 
+    dustMotes.rotation.y += dt * 0.012;
     skyMesh.position.copy(camera.position);
     renderer.render(scene, camera);
   }
